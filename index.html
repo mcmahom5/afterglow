@@ -247,6 +247,7 @@ footer{padding:24px max(4vw,16px) calc(24px + env(safe-area-inset-bottom));color
         <li>Colour is weighted towards the sun sitting below about 2° and peaks once it is at or under the horizon, when the light reaching the clouds turns red. Low-level aerosol (CAMS) and near‑ground humidity can only lower the result: the NOAA Storm Prediction Center's sunset science notes that abundant haze and pollution subdue colours rather than enhance them.</li>
         <li>A separate ray from your eye toward the sun about 8 minutes before it sets checks whether the sun disc itself is hidden by low cloud or hills.</li>
         <li>Golden hour is the sun between 6° above and 4° below the horizon; blue hour between 4° and 6° below.</li>
+        <li>A cloudless sky is not grey: a clear horizon and clean air give a gradient sunset worth up to 35 points, labelled “Clear sky”. Cloud colour adds on top of that.</li>
         <li>The score is the peak glow, 0–100. Model scores are combined with weights for resolution and model type; the range shows their disagreement.</li>
       </ul>
       <p>It is a heuristic, not a physical radiative model: cloud thickness, multiple layers in one grid cell, and haze colour are not modelled.</p>
@@ -270,6 +271,7 @@ const MODELS=[
 const DIST=[0,25,50,75,100,150,200,250,300,350,400,450];
 const R=6371, LAYERS={L:[0.3,2.5,.95],M:[2.5,6,.8],H:[6,11,.06]};
 const STEPS=21, STEP_MS=150000, K0=8;
+const CLEAR_MAX=0.35; // best possible score for a cloudless sunset (35/100)
 const TARGETS=[[0,.45],[1,.35],[2,.2]]; // clouds overhead, 25 km and 50 km toward the sun // -20 .. +30 min
 const $=id=>document.getElementById(id);
 const rad=x=>x*Math.PI/180, deg=x=>x*180/Math.PI, clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
@@ -449,16 +451,24 @@ function evalModel(r,ev,air){
     glow*=colourF(e)*wet*air;
     curve.push(glow);parts.push({t,e,cL,cM,cH,TH:THo,TM:TMo,vis:vw,canvas:cw,lit:lw});
   }
-  const pk=curve.indexOf(Math.max(...curve)),peak=curve[pk];
   const block={};transmission(S,8.5,parts[K0].e,parts[K0].t,elev,block);
   const ts=ev-sgn*8*60000,sinfo={};
   const sunT=transmission(S,elev[0]/1000+0.02,sunPos(ts,loc.lat,loc.lon).el+0.5,ts,elev,sinfo,0,0);
   const sun={T:sunT,terrain:sunT===0&&sinfo.shadow!=null,at:sinfo.shadow||sinfo.d};
+  // Clear-sky baseline: a cloudless sunset still gives an orange-to-blue gradient and a visible sun.
+  const upAt=j=>{const P=S[j];return 1-(1-(P.H(ev)??0))*(1-(P.M(ev)??0))};
+  const clearSky=Math.pow(clamp(1-(upAt(0)+upAt(1))/2),1.5);
+  const horizon=sun.terrain?0.75:clamp(sun.T*1.1);
+  const wetEv=(home.pr(ev)||0)>0.2?0.5:1;
+  const B=CLEAR_MAX*horizon*(1-0.9*(home.L(ev)??0))*clearSky*wetEv;
+  const cloudPeak=Math.max(...curve);
+  for(let k=0;k<STEPS;k++){const e=parts[k].e;const shape=colourF(e)*(e<-2?clamp(1-(-2-e)/3):1);const b=B*shape*air;parts[k].base=b;curve[k]=1-(1-curve[k])*(1-b)}
+  const pk=curve.indexOf(Math.max(...curve)),peak=curve[pk];
   let last=K0;for(let k=K0;k<STEPS;k++)if(curve[k]>Math.max(0.15,0.3*peak))last=k;
   const nearB=[],farB=[];
   for(let i=1;i<DIST.length;i++){const s=S[i];const b=Math.max(s.L(ev)??0,0.7*(s.M(ev)??0));(DIST[i]<=150?nearB:farB).push([b,DIST[i],Math.max(s.L(ev)??0,s.M(ev)??0)])}
   const near=nearB.reduce((a,b)=>b[2]>a[2]?b:a,[0,0,0]), far=farB.reduce((a,b)=>b[2]>a[2]?b:a,[0,0,0]);
-  return {score:Math.round(100*clamp(peak)),curve,parts,pk,block,sun,after:peak>0.12?Math.max(0,(last-K0)*2.5):0,
+  return {score:Math.round(100*clamp(peak)),clear:B>0.15&&cloudPeak<0.12,curve,parts,pk,block,sun,after:peak>0.12?Math.max(0,(last-K0)*2.5):0,
     home:{L:home.L(ev),M:home.M(ev),H:home.H(ev),rh:home.rh(ev),pr:home.pr(ev)},near,far};
 }
 function airFactor(ev){
@@ -517,7 +527,8 @@ function render(){
     $('meters').innerHTML='';drawCross();drawGlow();drawStrip();drawTable();drawMap();return;
   }
   const sc=c.score;
-  $('score').textContent=sc;$('score').style.color=scoreCol(sc);$('word').textContent=words(sc);
+  const isClear=valid.filter(r=>r.ev.clear).length>valid.length/2&&sc<45;
+  $('score').textContent=sc;$('score').style.color=isClear?'#e9a23b':scoreCol(sc);$('word').textContent=isClear?'Clear sky':words(sc);
   const scores=valid.map(r=>r.ev.final);
   const failed=st.res.filter(r=>!r.ok&&!r.m.fallback).length,stale=st.res.filter(r=>r.stale).length;
   $('range').textContent=`Consensus of ${valid.length} model${valid.length>1?'s':''} · range ${Math.min(...scores)}–${Math.max(...scores)}`+(failed?` · ${failed} failed to load, press Refresh to retry`:'')+(stale?` · ${stale} using the previous download`:'');
@@ -550,10 +561,11 @@ function storyText(valid,sc){
   const farD=valid[0].ev.far[1], nearD=valid[0].ev.near[1];
   const up=1-(1-H)*(1-M), out=[];
   const p=x=>Math.round(x*100)+'%';
-  if(up<0.15)out.push(`Very little cloud overhead (high ${p(H)}, mid ${p(M)}), so expect a clean gradient rather than lit-up clouds.`);
+  if(up<0.15&&L>=0.45)out.push(`No high or mid cloud overhead, and low cloud or fog at your spot (${p(L)}) will likely hide the ${mode==='set'?'sunset':'sunrise'} — get above it if you can.`);
+  else if(up<0.15)out.push(`Very little cloud overhead (high ${p(H)}, mid ${p(M)}): expect a clear sunset with an orange-to-blue gradient rather than lit-up clouds. Clear skies score at most ${Math.round(CLEAR_MAX*100)}.`);
   else if(up>0.92)out.push(`A near-solid deck overhead (high ${p(H)}, mid ${p(M)}): it can light up as one sheet if the horizon is open, but often stays grey.`);
   else out.push(`A good canvas overhead: about ${p(H)} high cloud and ${p(M)} mid cloud to catch the colour.`);
-  if(L>0.45)out.push(`Low cloud or fog at your spot (${p(L)}) is the main risk — get above it if you can.`);
+  if(L>0.45&&up>=0.15)out.push(`Low cloud or fog at your spot (${p(L)}) is the main risk — get above it if you can.`);
   const ev=mode==='set'?'sunset':'sunrise',c=state.cons;
   const lit=c.avgPart(K0,'lit'),top=valid.reduce((a,r)=>r.m.w>a.m.w?r:a,valid[0]),bd=top.ev.block.d;
   if(up>=0.15){
@@ -568,7 +580,7 @@ function storyText(valid,sc){
   if(sv.terrain)out.push(`From your spot the low sun drops behind the hills about ${sv.at} km away, so find a higher viewpoint to see the sun itself.`);
   else if(sv.T>0.6)out.push(`The horizon toward the sun looks clear, so the sun itself should be visible as it ${mode==='set'?'sets':'rises'}.`);
   else if(sv.T>0.25)out.push(`The sun may be partly hidden by cloud low on the horizon.`);
-  else out.push(`The sun itself will likely be hidden by cloud low on the horizon${sv.at?' (around '+sv.at+' km out)':''} — the show, if any, is on the clouds above.`);
+  else out.push(`The sun itself will likely be hidden by cloud low on the horizon${sv.at?' (around '+sv.at+' km out)':''}${up>=0.15?' — the show, if any, is on the clouds above':''}.`);
   const s=valid.map(r=>r.ev.final);if(s.length>1){const sp=Math.max(...s)-Math.min(...s);out.push(sp>30?`Models disagree a lot (${Math.min(...s)}–${Math.max(...s)}), so check satellite before heading out.`:`Models broadly agree.`)}
   if(state.air.aod!=null&&state.air.aod>0.6)out.push(`Heavy aerosol (AOD ${state.air.aod.toFixed(2)}) may mute the colours.`);
   return out.join(' ');

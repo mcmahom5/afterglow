@@ -59,6 +59,7 @@ button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .verdict .place{color:var(--soft);font-weight:600}
 .vpill{display:inline-block;font-weight:800;padding:6px 14px;border-radius:999px;color:#fff;margin:4px 0 6px;font-size:15px}.vpill:empty{display:none}
 .hgt{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:0 10px 0 12px;min-height:36px;font-size:14px;color:var(--soft)}
+.hnote{font-size:13px;color:var(--soft);flex-basis:100%}.hnote:empty{display:none}.hnote b{color:var(--ink)}
 .hgt input{width:70px;min-height:32px;border:0;background:transparent;color:var(--ink);font:inherit;font-size:16px;text-align:right}
 .placeRow{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}
 button.mini{min-height:36px;font-size:14px;padding:0 12px;border-radius:999px}
@@ -156,7 +157,7 @@ footer{padding:24px max(4vw,16px) calc(24px + env(safe-area-inset-bottom));color
 <section class="band">
   <div class="wrap hero">
     <div class="verdict">
-      <div class="placeRow"><span class="place" id="place">Zürich</span><button class="mini" id="fav">☆ Save place</button><button class="mini" id="share">Share</button><label class="hgt" title="Your viewpoint's height above sea level — used to tell if you're above the fog">Viewpoint <input id="hgt" type="number" inputmode="numeric" step="10" min="-50" max="5000"> m</label></div>
+      <div class="placeRow"><span class="place" id="place">Zürich</span><button class="mini" id="fav">☆ Save place</button><button class="mini" id="share">Share</button><label class="hgt" title="Your viewpoint's height above sea level — used to tell if you're above the fog">Viewpoint <input id="hgt" type="number" inputmode="numeric" step="10" min="-50" max="5000"> m</label><span class="hnote" id="hnote"></span></div>
       <div class="score"><b id="score">–</b><span id="word">Fetching…</span></div>
       <div class="vpill" id="verdict"></div>
       <div class="range" id="range"></div>
@@ -611,6 +612,11 @@ function render(){
   $('golden').textContent=hrs.g;$('blue').textContent=hrs.b;
   renderRate();renderLog();
   if(document.activeElement!==$('hgt'))$('hgt').value=obsElev();
+  {const f=st.fog,mm=x=>Math.round(x*100)*10;
+   $('hnote').innerHTML=!f.has?'Fog heights are only forecast about 2 days ahead, so your viewpoint height has little effect on this day.'
+    :f.above?`<b>You're above the fog</b> (top ~${mm(f.deck.top)} m): a sea of clouds is counted in the score.`
+    :f.deck&&f.deck.top<2.6?`<b>Fog/low cloud tops out ~${mm(f.deck.top)} m.</b> Set a viewpoint above that to see the sea-of-clouds score.`
+    :'No fog or low cloud forecast at this time, so viewpoint height doesn\'t change the score.'}
   drawSky(pk);drawMeters(pk);
   const msel=$('msel');msel.innerHTML=valid.map(r=>`<option value="${r.m.id}" ${r.m.id===selModel?'selected':''}>${r.m.name} (${r.m.by})</option>`).join('');
   drawCross();drawGlow();drawStrip();drawTable();drawMap();
@@ -834,6 +840,7 @@ function renderLog(){
   $('logTab').innerHTML=`<thead><tr><th>Date</th><th>Place</th><th>Event</th><th>Forecast</th><th>You saw</th></tr></thead><tbody>${log.slice(0,30).map(x=>`<tr><td>${x.d}</td><td>${x.place}</td><td>${x.mode==='set'?'Sunset':'Sunrise'}</td><td><span class="pill" style="background:${scoreCol(x.f)}">${x.f}</span> ${words(x.f)}</td><td>${RATES[x.r]}</td></tr>`).join('')}</tbody>`;
 }
 
+let hT;$('hgt').addEventListener('input',e=>{clearTimeout(hT);hT=setTimeout(()=>e.target.dispatchEvent(new Event('change')),600)});
 $('hgt').addEventListener('change',e=>{
   const v=parseFloat(e.target.value),k=`ag-h|${loc.lat.toFixed(3)}|${loc.lon.toFixed(3)}`;
   if(isNaN(v)||Math.round(v)===Math.round(state.elev[0]||0)){try{localStorage.removeItem(k)}catch(x){}}else store.set(k,Math.round(v));

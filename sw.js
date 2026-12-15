@@ -1,6 +1,6 @@
 // Afterglow service worker: keeps the app shell available offline.
 // Forecast data is always fetched live (the page keeps its own fallback copy).
-const CACHE = 'afterglow-v2';
+const CACHE = 'afterglow-v3';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

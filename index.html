@@ -596,7 +596,7 @@ function render(){
   $('score').textContent=sc;$('score').style.color=isClear?'#e9a23b':scoreCol(sc);$('word').textContent=isSea?'Sea of clouds':isClear?'Clear sky':words(sc);
   const scores=valid.map(r=>r.ev.final),spread=Math.max(...scores)-Math.min(...scores);
   const vd=verdictOf(sc);
-  $('verdict').textContent=vd+(spread>35&&(vd==='Go'||vd==='Skip')?' · uncertain':'');$('verdict').style.background=scoreCol(Math.max(sc,vd==='Skip'?0:sc));
+  $('verdict').textContent=vd+(spread>30?' · uncertain':'');$('verdict').style.background=scoreCol(Math.max(sc,vd==='Skip'?0:sc));
   const failed=st.res.filter(r=>!r.ok&&!r.m.fallback).length,stale=st.res.filter(r=>r.stale).length;
   $('range').textContent=`Consensus of ${valid.length} model${valid.length>1?'s':''} · range ${Math.min(...scores)}–${Math.max(...scores)}`+(failed?` · ${failed} failed to load, press Refresh to retry`:'')+(stale?` · ${stale} using the previous download`:'');
   $('evLabel').textContent=evName;$('evTime').textContent=fmtT(ev);
@@ -660,7 +660,7 @@ function storyText(valid,sc){
   else if(sv.T>0.6)out.push(`The horizon toward the sun looks clear, so the sun itself should be visible as it ${mode==='set'?'sets':'rises'}.`);
   else if(sv.T>0.25)out.push(`The sun may be partly hidden by cloud low on the horizon.`);
   else out.push(`The sun itself will likely be hidden by cloud low on the horizon${sv.at?' (around '+sv.at+' km out)':''}${up>=0.15?' — the show, if any, is on the clouds above':''}.`);
-  const s=valid.map(r=>r.ev.final);if(s.length>1){const sp=Math.max(...s)-Math.min(...s);out.push(sp>30?`Models disagree a lot (${Math.min(...s)}–${Math.max(...s)}), so check satellite before heading out.`:`Models broadly agree.`)}
+  const s=valid.map(r=>r.ev.final);if(s.length>1){const sp=Math.max(...s)-Math.min(...s);out.push(sp>30?`Models disagree a lot (${Math.min(...s)}–${Math.max(...s)}), so check satellite before heading out.`:sp>18?`Models partly disagree (${Math.min(...s)}–${Math.max(...s)}), so check again closer to the time.`:`Models broadly agree.`)}
   if(state.air.aod!=null&&state.air.aod>0.6)out.push(`Heavy aerosol (AOD ${state.air.aod.toFixed(2)}) may mute the colours.`);
   return out.join(' ');
 }

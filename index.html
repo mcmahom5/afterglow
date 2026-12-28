@@ -64,6 +64,7 @@ button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .placeRow{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}
 button.mini{min-height:36px;font-size:14px;padding:0 12px;border-radius:999px}
 .days button b{margin-left:8px;padding:1px 8px;border-radius:999px;color:#fff;font-size:13px}
+.here{display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:20px;line-height:1.2}.here svg{width:22px;height:22px;flex:none}.here b{font-weight:800}#hereSub{color:var(--soft);font-size:15px;font-weight:500}
 .favs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.favs:empty{display:none}
 .favs button{min-height:36px;font-size:14px;border-radius:999px}
 .rate{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-top:6px}
@@ -149,7 +150,7 @@ footer{padding:24px max(4vw,16px) calc(24px + env(safe-area-inset-bottom));color
   <div class="wrap">
     <div id="err"></div>
     <div class="figbar" style="justify-content:space-between">
-      <div><div class="favs" id="favs"></div><div class="days" id="days"></div></div>
+      <div><div class="here"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-6.6 7-12a7 7 0 1 0-14 0c0 5.4 7 12 7 12z" fill="var(--glow)"/><circle cx="12" cy="10" r="2.6" fill="var(--bg)"/></svg><span><b id="hereName">Zürich</b> <span id="hereSub"></span></span></div><div class="favs" id="favs"></div><div class="days" id="days"></div></div>
       <div class="status"><span id="stat">Loading live model data…</span> <button id="refresh" style="margin-left:8px">↻ Refresh</button></div>
     </div>
   </div>
@@ -583,7 +584,8 @@ function render(){
   const evName=mode==='set'?'Sunset':'Sunrise';
   $('days').innerHTML=st.days.map((d,i)=>{const s=st.dayScores[i];return `<button class="${i===dayIdx?'on':''}" data-i="${i}">${i===0?'Today':i===1?'Tomorrow':fmtD(d.ev||Date.now())}${s==null?'':`<b style="background:${scoreCol(s)}">${s}</b>`}</button>`}).join('');
   renderFavs();
-  $('place').textContent=`${loc.name}${loc.sub?', '+loc.sub:''} · ${fmtD(ev)}`;
+  showHere();
+  $('place').textContent=`${mode==='set'?'Sunset':'Sunrise'} · ${fmtD(ev)}`;
   const newest=st.res.filter(r=>r.ok&&r.avail).sort((a,b)=>b.avail-a.avail)[0];
   $('stat').textContent=`Fetched ${fmtLocal(st.fetched)}`+(newest?` · newest run ${newest.m.name} ${new Date(newest.run).toISOString().slice(11,13)} UTC, published ${ago(newest.avail)} ago`:'');
   if(!valid.length){
@@ -859,6 +861,20 @@ $('tsl').addEventListener('input',e=>{tIdx=+e.target.value;drawCross();drawGlow(
 $('refresh').addEventListener('click',()=>load());
 function setMode(m){mode=m;store.set('ag-mode',m);$('mSet').classList.toggle('on',m==='set');$('mRise').classList.toggle('on',m==='rise');dayIdx=null;load()}
 $('mSet').addEventListener('click',()=>setMode('set'));$('mRise').addEventListener('click',()=>setMode('rise'));
+function showHere(){$('hereName').textContent=loc.name;$('hereSub').textContent=loc.sub||''}
+// Turn coordinates into a place name (village, town, city…). BigDataCloud's free client-side
+// endpoint first, OpenStreetMap Nominatim as a fallback. Only called when you use "My location".
+async function reverseName(lat,lon){
+  try{const j=await getJSON(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`,1);
+    const name=j.locality||j.city||j.principalSubdivision;
+    if(name)return {name,sub:[j.city&&j.city!==name?j.city:null,j.principalSubdivision&&j.principalSubdivision!==name?j.principalSubdivision:null,j.countryCode].filter(Boolean).join(', ')};
+  }catch(e){}
+  try{const j=await getJSON(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&zoom=14&accept-language=en`,1),a=j.address||{};
+    const name=a.village||a.town||a.city||a.hamlet||a.suburb||a.municipality||a.county;
+    if(name)return {name,sub:[a.state||a.region,(a.country_code||'').toUpperCase()].filter(Boolean).join(', ')};
+  }catch(e){}
+  return null;
+}
 function setLoc(l){loc=l;store.set('ag-loc',l);dayIdx=null;$('res').hidden=true;$('q').value='';drawLinks();load()}
 let qT;
 $('q').addEventListener('input',e=>{clearTimeout(qT);const v=e.target.value.trim();if(v.length<2){$('res').hidden=true;return}
@@ -868,11 +884,18 @@ $('q').addEventListener('input',e=>{clearTimeout(qT);const v=e.target.value.trim
 document.addEventListener('click',e=>{if(!e.target.closest('.search'))$('res').hidden=true});
 $('geo').addEventListener('click',()=>{if(!navigator.geolocation){$('geo').textContent='Not available';return}
   $('geo').textContent='Locating…';
-  navigator.geolocation.getCurrentPosition(p=>{$('geo').textContent='◎ My location';setLoc({name:'My location',sub:`${p.coords.latitude.toFixed(2)}, ${p.coords.longitude.toFixed(2)}`,lat:p.coords.latitude,lon:p.coords.longitude})},
+  navigator.geolocation.getCurrentPosition(async p=>{
+    const lat=p.coords.latitude,lon=p.coords.longitude;
+    $('geo').textContent='Finding place name…';
+    const n=await reverseName(lat,lon);
+    $('geo').textContent='◎ My location';
+    setLoc({name:n?n.name:'My location',sub:n?n.sub:`${lat.toFixed(2)}, ${lon.toFixed(2)}`,lat,lon,mine:true});
+  },
   ()=>{$('geo').textContent='Location blocked — search instead'},{timeout:10000})});
 let rz;new ResizeObserver(()=>{clearTimeout(rz);rz=setTimeout(()=>{if(state&&state.valid&&state.valid.length){const pk=state.cons.curve.indexOf(Math.max(...state.cons.curve));drawSky(pk);drawCross();drawGlow()}},120)}).observe(document.body);
 $('mSet').classList.toggle('on',mode==='set');$('mRise').classList.toggle('on',mode==='rise');
-drawLinks();load();
+drawLinks();showHere();load();
+if(loc.name==='My location')reverseName(loc.lat,loc.lon).then(n=>{if(n&&loc.name==='My location'){loc={...loc,...n,mine:true};store.set('ag-loc',loc);showHere()}});
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 let hiddenAt=0;document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else if(hiddenAt&&Date.now()-hiddenAt>10*60000)load()});
 timer=setInterval(load,15*60000);

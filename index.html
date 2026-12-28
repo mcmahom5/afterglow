@@ -634,7 +634,8 @@ function computeAll(){
   { // fog counts for the summary when at least half the models (by weight) have it
     const ob=obsElev(),dk=ev?valid.map(r=>({w:r.m.w,d:lowDeck(r.series,0,ev)})).filter(x=>x.d).sort((a,b)=>b.w-a.w):[];
     const deck=dk.length&&dk.reduce((a,x)=>a+x.w,0)>=W/2?dk[0].d:null;
-    state.fog={deck,obs:ob,above:!!deck&&ob/1000>deck.top+0.05,has:!!ev&&valid.some(r=>profAt(r.series,0,ev))}}
+    state.fog={deck,obs:ob,above:!!deck&&ob/1000>deck.top+0.05,has:!!ev&&valid.some(r=>profAt(r.series,0,ev)),
+      reach:!!deck&&deck.top<(state.elev[0]||0)/1000+1.2}} // is a hill above it realistic from here?
   const curve=[];for(let k=0;k<STEPS;k++)curve.push(valid.length?valid.reduce((a,r)=>a+r.ev.curve[k]*r.m.w,0)/W*air.f*hum:0);
   const avgPart=(k,f)=>valid.reduce((a,r)=>a+r.ev.parts[k][f]*r.m.w,0)/W;
   state.cons={score:cons,curve,W,avgPart};
@@ -693,8 +694,9 @@ function render(){
   {const f=st.fog,mm=x=>Math.round(x*100)*10;
    $('hnote').innerHTML=!f.has?'No fog heights are available for this place and day, so your viewpoint height has little effect.'
     :f.above?`<b>You're above the fog</b> (top ~${mm(f.deck.top)} m): a sea of clouds is counted in the score.`
-    :f.deck&&f.deck.top<2.6?`<b>Fog/low cloud tops out ~${mm(f.deck.top)} m.</b> Set a viewpoint above that to see the sea-of-clouds score.`
-    :'No fog or low cloud forecast at this time, so viewpoint height doesn\'t change the score.'}
+    :f.reach?`<b>Fog/low cloud tops out ~${mm(f.deck.top)} m.</b> Set a viewpoint above that to see the sea-of-clouds score.`
+    :f.deck?`Low cloud reaches up to ~${mm(f.deck.top)} m, too high to climb above from here.`
+    :'No fog or low cloud layer forecast at this time, so viewpoint height doesn\'t change the score.'}
   drawSky(pk);drawMeters(pk);
   const msel=$('msel');msel.innerHTML=valid.map(r=>`<option value="${r.m.id}" ${r.m.id===selModel?'selected':''}>${r.m.name} (${r.m.by})</option>`).join('');
   drawCross();drawGlow();drawStrip();drawTable();drawMap();
@@ -714,15 +716,16 @@ function storyText(valid,sc){
   const up=1-(1-H)*(1-M), out=[];
   const p=x=>Math.round(x*100)+'%';
   if(fg.above)out.push(`You're above the fog: it tops out around ${m(fg.deck.top)} m and your viewpoint is at ${fg.obs} m. ${fg.deck.cover>=0.6?`The sea of clouds below you can glow pink and orange around ${mode==='set'?'sunset':'sunrise'}.`:'It looks patchy, so expect fog banks rather than a full sea of clouds.'}`);
-  else if(fg.deck&&fg.deck.top<2.6)out.push(`Fog or low cloud sits from about ${m(fg.deck.base)} m to ${m(fg.deck.top)} m. From a viewpoint above about ${m(fg.deck.top)+100} m you'd be above it.`);
-  const fogBelow=!!fg.deck&&!fg.above&&fg.deck.top<2.6;
+  else if(fg.reach)out.push(`Fog or low cloud sits from about ${m(fg.deck.base)} m to ${m(fg.deck.top)} m. From a viewpoint above about ${m(fg.deck.top)+100} m you'd be above it.`);
+  const fogBelow=fg.reach&&!fg.above;
+  if(L>0.45&&up>=0.15&&!fogBelow)out.push(`Low cloud at your spot (${p(L)}) will probably hide much of the show.`);
   if(fg.above&&up<0.15)out.push(`The sky above is clear, so the colour will be on the fog below you and along the horizon.`);
   else if(fogBelow&&up<0.15&&L>=0.45)out.push(`There's no high or mid cloud above the fog either, so from below it there will be little to see.`);
-  else if(up<0.15&&L>=0.45)out.push(`No high or mid cloud overhead, and low cloud at your spot (${p(L)}) will likely hide the ${mode==='set'?'sunset':'sunrise'} — get above it if you can.`);
+  else if(up<0.15&&L>=0.45)out.push(`No high or mid cloud overhead, and low cloud at your spot (${p(L)}) will likely hide the ${mode==='set'?'sunset':'sunrise'}.`);
   else if(up<0.15)out.push(`Very little cloud overhead (high ${p(H)}, mid ${p(M)}): expect a clear sunset with an orange-to-blue gradient rather than lit-up clouds. Clear skies score at most ${Math.round(CLEAR_MAX*100)}.`);
   else if(up>0.92)out.push(`A near-solid deck overhead (high ${p(H)}, mid ${p(M)}): it can light up as one sheet if the horizon is open, but often stays grey.`);
+  else if(L>0.45)out.push(`Above it there is about ${p(H)} high cloud and ${p(M)} mid cloud, so watch for gaps.`);
   else out.push(`A good canvas overhead: about ${p(H)} high cloud and ${p(M)} mid cloud to catch the colour.`);
-  if(L>0.45&&up>=0.15&&!fogBelow)out.push(`Low cloud or fog at your spot (${p(L)}) is the main risk — get above it if you can.`);
   const ev=mode==='set'?'sunset':'sunrise',c=state.cons;
   const lit=c.avgPart(K0,'lit'),top=valid.reduce((a,r)=>r.m.w>a.m.w?r:a,valid[0]),bd=top.ev.block.d;
   if(up>=0.15){
